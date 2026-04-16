@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Admin Panel</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <div class="admin-container">
+        <h1>Admin Panel</h1>
+        <div class="user-list">
+            <h2>Connected Users</h2>
+            <div id="users-container"></div>
+        </div>
+        <div class="chat-container" id="chat-container"></div>
+        <div class="input-area">
+            <input type="text" id="message-input" placeholder="Type your message...">
+            <button id="send-button">Send</button>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let selectedUserId = null;
+
+        socket.on('connect', () => console.log('Connected to server'));
+        socket.on('disconnect', () => console.log('Disconnected from server'));
+
+        document.getElementById('send-button').addEventListener('click', sendMessage);
+        document.getElementById('message-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        function sendMessage() {
+            if (!selectedUserId) {
+                alert("Please select a user first");
+                return;
+            }
+
+            const message = document.getElementById('message-input').value.trim();
+            if (message) {
+                const timestamp = new Date().toISOString();
+
+                // Add to admin's own chat immediately
+                addMessageToChat('admin', message, timestamp, true);
+
+                // Then send to server
+                socket.emit('admin_message', {
+                    user_id: selectedUserId,
+                    text: message,
+                    timestamp: timestamp
+                });
+
+                document.getElementById('message-input').value = '';
+            }
+        }
+
+        socket.on('status', function(data) {
+            console.log('Status:', data.message);
+        });
+
+        socket.on('new_user', function(data) {
+            addUserToList(data.user_id);
+        });
+
+        socket.on('user_disconnected', function(data) {
+            const userElement = document.querySelector(`.user-item[data-user-id="${data.user_id}"]`);
+            if (userElement) {
+                userElement.remove();
+            }
+            if (selectedUserId === data.user_id) {
+                selectedUserId = null;
+            }
+        });
+
+        socket.on('message', function(data) {
+            addMessageToChat(data.from, data.text, data.timestamp, data.self || false);
+        });
+
+        function addUserToList(userId) {
+            const usersContainer = document.getElementById('users-container');
+            const userElement = document.createElement('div');
+            userElement.className = 'user-item';
+            userElement.textContent = `User ${userId}`;
+            userElement.dataset.userId = userId;
+
+            userElement.addEventListener('click', function() {
+                document.querySelectorAll('.user-item').forEach(el => {
+                    el.classList.remove('selected');
+                });
+                this.classList.add('selected');
+                selectedUserId = userId;
+            });
+
+            usersContainer.appendChild(userElement);
+        }
+
+        function addMessageToChat(sender, text, timestamp, isSelf) {
+            const chatContainer = document.getElementById('chat-container');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${isSelf ? 'self-message' : 'other-message'}`;
+
+            const senderSpan = document.createElement('span');
+            senderSpan.className = 'sender';
+            senderSpan.textContent = isSelf ? 'You' : `User ${sender}`;
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'text';
+            textSpan.textContent = text;
+
+            const timeSpan = document.createElement('span');
+            timeSpan.className = 'timestamp';
+            timeSpan.textContent = new Date(timestamp).toLocaleTimeString();
+
+            messageDiv.appendChild(senderSpan);
+            messageDiv.appendChild(document.createElement('br'));
+            messageDiv.appendChild(textSpan);
+            messageDiv.appendChild(document.createElement('br'));
+            messageDiv.appendChild(timeSpan);
+
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+    </script>
+</body>
+</html>
